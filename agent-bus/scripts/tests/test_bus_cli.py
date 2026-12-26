@@ -325,14 +325,14 @@ class BusCliTest(unittest.TestCase):
 
     def test_reply_cmd_never_names_a_bare_python(self):
         with mock.patch.dict(os.environ, {'AGENT_BUS_PYTHON': ''}):
-            self.assertTrue(bus.reply_cmd().startswith(sys.executable))
+            self.assertTrue(bus.reply_cmd().startswith(Path(sys.executable).as_posix()))
         # the hooks export the python option, default `python`, which may not exist
         with mock.patch.dict(os.environ, {'AGENT_BUS_PYTHON': 'python-not-installed-here'}):
-            self.assertTrue(bus.reply_cmd().startswith(sys.executable))
+            self.assertTrue(bus.reply_cmd().startswith(Path(sys.executable).as_posix()))
         exe = Path(sys.executable).name
         with mock.patch.dict(os.environ, {'AGENT_BUS_PYTHON': exe}):
             import shutil
-            self.assertTrue(bus.reply_cmd().startswith(shutil.which(exe) + ' "'))  # resolved to a full path
+            self.assertTrue(bus.reply_cmd().startswith(Path(shutil.which(exe)).as_posix() + ' "'))  # resolved to a full path
 
     def test_refresh_reply_cmd_survives_a_concurrent_writer(self):
         self.dir.mkdir(parents=True)
