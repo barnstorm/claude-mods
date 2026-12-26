@@ -22,7 +22,7 @@ Answer `y` to add the marketplace, then pick a scope. Python 3.9 or newer must b
 ## Quick start
 
 ```
-/bus init                      # create .claude/bus and register the roles in the `roles` option
+/bus init                      # create .agents/bus and register the roles in the `roles` option
 ```
 
 Then start each agent with `AGENT_BUS_ROLE=<role>` set. The [coordinator](../coordinator) plugin does this for you. Inside a session:
@@ -58,7 +58,10 @@ The agent itself uses the CLI that its session context names: `python "<plugin>/
 
 ## The global channel: one message to every session on the machine
 
-Each project's bus is its own. The global channel is one more log, machine-wide (default `~/.claude/agent-bus-global/`), that every agent-bus session reads, in every project and workspace, with no setup per project. A session in a project without a bus still reads it.
+Each project's bus is its own, in `.agents/bus`, where agents other than Claude Code look too. `.claude/bus` links to it. A bus made before that keeps working in `.claude/bus`; `bus.py migrate` moves it and leaves the link.
+
+`bus.py send <project>/<role> "..."` sends a direct message to a role in another project on this machine. It is ordinary mail there, `from` the sender's own `<project>/<role>`, which is the address to answer to; the sender's bus keeps a copy, so `thread` and `status` work on both sides. `bus.py who` lists the other projects' roles.
+ The global channel is one more log, machine-wide (default `~/.agents/agent-bus/global/`, or an existing `~/.claude/agent-bus-global/`), that every agent-bus session reads, in every project and workspace, with no setup per project. A session in a project without a bus still reads it.
 
 - **Send:** `bus broadcast "<text>" [--to all|coordinators] [--prio urgent|normal|fyi] [--from NAME]`. The default is `--to all`, `urgent`. The header carries the sender's project (the project root's folder name) and role.
 - **Receive:** new broadcasts reach the model through the same hooks as mail, marked `[GLOBAL from <project>/<role> <id>]`, and `bus watch` prints them too, so an idle agent wakes. Each session keeps its own cursor (keyed by the Claude session id, else project + role), starts at the end of the log, and never gets its own broadcast back. `--to coordinators` reaches roles named `coordinator*` only. `fyi` broadcasts are only in `bus global log`.
@@ -316,7 +319,7 @@ Set them in `/config`, or in settings under `pluginConfigs["agent-bus"].options`
 | `band` | `on` | `off` hides the unread band above the prompt. |
 | `theme` | `tokyonight` | The `/bus` pane's colors: `tokyonight` or `claude`. |
 | `global` | `on` | `off`: this session neither reads nor sends the global channel. |
-| `globalDir` | (empty) | The global channel's folder; empty is `~/.claude/agent-bus-global`. Machine-wide: keep it the same everywhere. |
+| `globalDir` | (empty) | The global channel's folder; empty is `~/.agents/agent-bus/global`, or an existing `~/.claude/agent-bus-global`. Machine-wide: keep it the same everywhere. |
 | `globalMaxChars` | `1000` | The longest broadcast. |
 | `globalRate` | `5/60` | Broadcasts per sender: count/seconds, or `off`. |
 | `pausePiforge` | `auto` | `on`: a global pause/resume also pauses/resumes piforge. `auto`: when piforge is on PATH. `off`: never. |
@@ -330,7 +333,7 @@ Paths belong to one project, so they are not plugin options: set `busDir`, `task
 
 | Key | Default | What it is |
 | --- | --- | --- |
-| `busDir` | `.claude/bus` | The bus directory, relative to the project root. |
+| `busDir` | `.agents/bus` | The bus directory, relative to the project root. |
 | `tasksDb` | (empty) | A task-tracker db for the chat's lane list. |
 
 The bus's `config.json` holds `reply_cmd`, the command printed in every reply hint, nudge and watch line. `init` writes this CLI's own (the `python` option resolved to a full path, else the interpreter running it, and the versioned script path), and each session's start and stop hooks replace it when its python or script is missing or it names an older plugin version.
@@ -346,7 +349,7 @@ The bus's `config.json` holds `reply_cmd`, the command printed in every reply hi
 
 ## Files
 
-The bus directory (default `.claude/bus`) holds:
+The bus directory (default `.agents/bus`) holds:
 
 | File | What it holds |
 | --- | --- |
@@ -361,7 +364,7 @@ The bus directory (default `.claude/bus`) holds:
 
 Commit the folder or ignore it, as you prefer. It is plain text.
 
-The global channel's folder (default `~/.claude/agent-bus-global`) holds `global.jsonl` (every broadcast), `pause.json` (the pause state), `cursors/` (each session's read position; unused ones are removed after 14 days), `piforge_sync.json` (when piforge was last checked) and `.lock`. A session's first hook creates it, to save its cursor.
+The global channel's folder (default `~/.agents/agent-bus/global`) holds `projects.json` (the bus folders of this machine), `global.jsonl` (every broadcast), `pause.json` (the pause state), `cursors/` (each session's read position; unused ones are removed after 14 days), `piforge_sync.json` (when piforge was last checked) and `.lock`. A session's first hook creates it, to save its cursor.
 
 ## Develop
 

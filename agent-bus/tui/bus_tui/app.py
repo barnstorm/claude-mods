@@ -24,6 +24,9 @@ def main(root, role=None, theme=None) -> int:
         import orca_bus  # noqa: F401
     except ImportError:
         sys.path.insert(0, str(VENDOR))
+    sys.path.insert(0, str(VENDOR.parent / 'scripts'))
+    import cross_project
+    cross_project.install()
     from . import themes
     from .ui import BusTui
     if theme and not themes.resolve(theme):

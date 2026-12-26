@@ -1,7 +1,10 @@
 """agent-bus: a message bus between agent sessions (Claude Code, Codex, plain shells), built on orca-bus.
 
     python bus.py init [--roles coordinator,worker-a]   create the bus dir and register roles (file mode)
+    python bus.py migrate                               move this project's bus from .claude/bus to .agents/bus and
+                                                         leave a link at the old place
     python bus.py send <to> "<text>" [--prio urgent|normal|fyi] [--re ID] [--cc a,b] [--topic T] [--body-file F]
+                                                         <to> is a role here, or project/role in another project
     python bus.py digest --as <role>                     unread mail, one line each
     python bus.py read <id>                              full text + body
     python bus.py watch --as <role> [--for S]            for a Monitor: one line per new non-fyi message; --for ends it after S seconds
@@ -22,7 +25,8 @@
 Configuration (first match wins): flags > <project>/.claude/claude-mods.json "agent-bus" > the user's per-workspace
 map (~/.claude/claude-mods.json "workspaces", see project.py) > environment (the plugin's options arrive as
 environment variables) > defaults.
-    --dir / AGENT_BUS_DIR            bus directory (default .claude/bus under the project root)
+    --dir / AGENT_BUS_DIR            bus directory (default .agents/bus under the project root; an
+                                     existing .claude/bus, the older place, is still used)
                                      (an environment value outside the project, or AGENT_BUS_TASKS_DB's, is ignored; a
                                      git worktree without its own section uses its main checkout's bus; a worker uses
                                      its coordinator's project, which COORD_LANE names)
@@ -37,7 +41,7 @@ environment variables) > defaults.
     AGENT_BUS_TASKS_DB               optional task-tracker db shown in the chat's lane list
     AGENT_BUS_TASK_PREFIX            the tracker's id prefix, linked as task chips in the chat (default TASK)
     AGENT_BUS_GLOBAL                 on | off: read and send the machine-wide global channel (default on)
-    AGENT_BUS_GLOBAL_DIR             the global channel's directory (default ~/.claude/agent-bus-global)
+    AGENT_BUS_GLOBAL_DIR             the global channel's directory (default ~/.agents/agent-bus/global)
     AGENT_BUS_GLOBAL_MAX_CHARS       longest global message (default 1000)
     AGENT_BUS_GLOBAL_RATE            broadcasts per sender: count/seconds, or off (default 5/60)
     AGENT_BUS_PAUSE_PIFORGE          auto | on | off: a global pause also runs `piforge pause --reason` (auto: when
@@ -57,6 +61,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cross_project  # noqa: E402
 import global_bus  # noqa: E402
 import project  # noqa: E402
 
@@ -64,7 +69,7 @@ HERE = Path(__file__).resolve().parent
 WATCH_BEAT_S = 30       # the watch writes its heartbeat this often
 WATCH_STALE_S = 90      # a heartbeat older than this is a dead watch
 DEFAULTS = {
-    'dir': '.claude/bus',
+    'dir': '.agents/bus',
     'orcaBusPath': '',
     'backend': 'none',
     'nudgeAfter': 300,
@@ -114,7 +119,65 @@ def term_handle(env=None):
 
 
 def find_project(start=None, init=False):
-    return project.resolve('agent-bus', Path(DEFAULTS['dir']), start, init=init)
+    # .claude/bus marks a project with a bus wherever the bus is: init and migrate leave a link there
+    return project.resolve('agent-bus', Path(OLD_DIR), start, init=init)
+
+
+def project_root(start=None):
+    return find_project(start).root
+
+
+# The bus belongs to every kind of agent, so it lives in .agents/bus. Projects from before that have it in .claude/bus,
+# which is also where a link is left for programs that know only the old place.
+HOME_DIR, OLD_DIR = '.agents/bus', '.claude/bus'
+
+
+def home_bus(root):
+    """The project's bus folder: .agents/bus, or an older .claude/bus when only that exists."""
+    root = Path(root)
+    return root / OLD_DIR if (root / OLD_DIR).is_dir() and not (root / HOME_DIR).is_dir() else root / HOME_DIR
+
+
+def link_dir(link, target):
+    """Make `link` lead to the folder `target`. Windows: a junction, which needs no administrator rights."""
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == 'nt':
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        os.symlink(os.path.relpath(target, link.parent), link, target_is_directory=True)
+
+
+def move_dir(old, new):
+    """Move folder `old` to `new` and leave a link at `old`. True when moved, False when that was done before. The
+    rename fails, changing nothing, while a program holds a file in it open; a failed link moves the folder back."""
+    old, new = Path(old), Path(new)
+    if new.is_dir():
+        if not old.exists() or os.path.samefile(old, new):
+            return False
+        raise SystemExit(f'agent-bus: both {old} and {new} exist; merge them by hand')
+    new.parent.mkdir(parents=True, exist_ok=True)
+    os.rename(old, new)
+    try:
+        link_dir(old, new)
+    except OSError:
+        os.rename(new, old)
+        raise
+    return True
+
+
+def migrate_verb(root):
+    if not (root / OLD_DIR).is_dir():
+        print(f'agent-bus: nothing to move: no {root / OLD_DIR}')
+        return 0
+    try:
+        moved = move_dir(root / OLD_DIR, root / HOME_DIR)
+    except OSError as ex:
+        print(f'agent-bus: not moved, nothing changed ({ex}). A program has a file of the bus open: stop the deliver '
+              f'daemon and web chat, then try again.', file=sys.stderr)
+        return 1
+    print(f'agent-bus: {"moved to" if moved else "already at"} {root / HOME_DIR}; {root / OLD_DIR} links to it')
+    return 0
 
 
 # The project file's "agent-bus" keys are the documented option names (README, plugin.json). `busDir` is the bus
@@ -146,6 +209,7 @@ def load_config(flags=None, root=None, init=False, start=None):
     root = proj.root
     cfg = dict(DEFAULTS)
     from_env = set()
+    named = bool((flags or {}).get('dir'))
     old = project.old_options('agent-bus', ('busDir', 'tasksDb'))
     old = {'dir' if k == 'busDir' else k: v for k, v in old.items()}
     for k, var in ENV.items():
@@ -157,18 +221,22 @@ def load_config(flags=None, root=None, init=False, start=None):
         section = project_keys(mine, project.user_folder() / project.FILE.name)
         cfg.update(section)
         from_env -= set(section)
+        named = named or 'dir' in section
     p = proj.file
     if p.exists():  # the project's own file beats everything but flags
         try:
             section = project_keys(json.loads(p.read_text(encoding='utf-8')).get('agent-bus') or {}, p)
             cfg.update(section)
             from_env -= set(section)
+            named = named or 'dir' in section
         except (ValueError, OSError, AttributeError) as ex:
             print(f'agent-bus: ignoring {p}: {ex}', file=sys.stderr)
     for k, v in (flags or {}).items():
         if v not in (None, ''):
             cfg[k] = v
             from_env.discard(k)
+    if 'dir' in from_env and Path(cfg['dir']).as_posix() in (HOME_DIR, OLD_DIR):  # an older plugin hands these over
+        from_env.discard('dir')
     # an environment path outside the project (another project's, inherited) is ignored
     if 'dir' in from_env and not proj.check_env('agent-bus', 'agent-bus', 'busDir', ENV['dir'], cfg['dir'],
                                                 DEFAULTS['dir'], '--dir'):
@@ -177,7 +245,10 @@ def load_config(flags=None, root=None, init=False, start=None):
                                                     cfg['tasksDb'], ''):
         cfg['tasksDb'] = ''
     d = Path(cfg['dir'])
-    cfg['dir'] = str(d if d.is_absolute() else root / d)
+    if named or d.as_posix() not in (HOME_DIR, OLD_DIR):
+        cfg['dir'] = str(d if d.is_absolute() else root / d)
+    else:  # nobody chose a place
+        cfg['dir'] = str(home_bus(root))
     cfg['nudgeAfter'] = float(cfg['nudgeAfter'])
     cfg['chatPort'] = int(cfg['chatPort'])
     if cfg['backend'] not in BACKENDS:
@@ -323,6 +394,7 @@ def import_orca_bus(cfg):
         raise SystemExit(f"agent-bus: cannot import orca_bus from {sys.path[0]}; check the orcaBusPath option")
     if cfg.get('backend') == 'herdr':
         use_herdr()
+    cross_project.install(cfg.get('globalDir'))
     return orca_bus
 
 
@@ -1077,6 +1149,8 @@ def main(argv=None):
             except (AttributeError, ValueError):
                 pass
         return snapshot_verb(argv[1:], cfg['dir'])
+    if verb == 'migrate':
+        return migrate_verb(project_root())
     if verb == 'global':
         return global_verb(argv[1:], cfg)
     if verb == 'broadcast' and not Path(cfg['dir']).is_dir():
@@ -1116,6 +1190,13 @@ def main(argv=None):
         for n in names:
             if n not in bus.registry():
                 bus.register(n, kind='claude', mode='file')
+        home = Path(cfg['root'])
+        if Path(root) == home / HOME_DIR and not os.path.lexists(home / OLD_DIR):
+            try:
+                link_dir(home / OLD_DIR, home / HOME_DIR)
+            except OSError as ex:
+                print(f'agent-bus: no link at {OLD_DIR}: {ex}', file=sys.stderr)
+        cross_project.note(cross_project.index_path(cfg['globalDir']), root)
         print(f'agent-bus: {root} ready; roles: {", ".join(sorted(bus.registry()))}')
         return 0
 
@@ -1124,6 +1205,8 @@ def main(argv=None):
               f'elsewhere, set "busDir" in the "agent-bus" section of .claude/claude-mods.json.', file=sys.stderr)
         return 2
     bus = Bus(root)
+    projects = cross_project.index_path(cfg['globalDir'])
+    cross_project.note(projects, root)
     if verb == 'whoami':
         role = resolve_role(bus, take(argv, '--as'))
         print(role or '')
@@ -1217,7 +1300,10 @@ def main(argv=None):
         if role:
             os.environ['ORCA_BUS_NAME'] = os.environ.get('ORCA_BUS_NAME') or role
     try:
-        return orca_main(argv, root=root, default_reply_cmd=reply_cmd())
+        code = orca_main(argv, root=root, default_reply_cmd=reply_cmd())
+        if verb == 'who' and '--json' not in argv:
+            cross_project.print_others(projects, root)
+        return code
     except BusError as ex:
         print(f'agent-bus: {ex}', file=sys.stderr)
         return 2

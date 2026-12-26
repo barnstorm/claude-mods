@@ -248,7 +248,7 @@ class BusPathsTest(Places):
         self.assertIn(f'init writes: {self.alpha / "tmp" / "globbed"}', self.cli(self.alpha, 'init')[1])
         (self.home / 'gamma').mkdir()
         self.git(self.home / 'gamma', 'init', '-q')
-        self.assertIn(f'init writes: {self.home / "gamma" / ".claude" / "bus"}', self.cli(self.home / 'gamma', 'init')[1])
+        self.assertIn(f'init writes: {self.home / "gamma" / ".agents" / "bus"}', self.cli(self.home / 'gamma', 'init')[1])
         # the workspace's own file still wins over the map, and the map over this session's options
         self.section(self.beta, 'agent-bus', busDir='tmp/own')
         self.assertIn(f'init writes: {self.beta / "tmp" / "own"}', self.cli(self.beta, 'init', AGENT_BUS_DIR='x')[1])
@@ -331,7 +331,7 @@ class BusPathsTest(Places):
             code, out, err = self.cli(self.beta, 'init')
             self.assertEqual(code, 0)
             self.assertIn('ignoring busDir', err)
-            self.assertIn(f'init writes: {self.beta / ".claude" / "bus"}', out)
+            self.assertIn(f'init writes: {self.beta / ".agents" / "bus"}', out)
 
     def test_the_terminal_client_finds_the_same_bus(self):
         def find(cwd, **env):
@@ -341,9 +341,9 @@ class BusPathsTest(Places):
         self.section(self.alpha, 'agent-bus', busDir='tmp/bus')
         for cwd in (self.alpha, self.lane):
             self.assertEqual(find(cwd).stdout.strip(), str(self.alpha / 'tmp' / 'bus'))
-        self.assertEqual(find(self.beta).stdout.strip(), str(self.beta / '.claude' / 'bus'))
+        self.assertEqual(find(self.beta).stdout.strip(), str(self.beta / '.agents' / 'bus'))
         r = find(self.beta, AGENT_BUS_DIR=str(self.alpha / 'tmp' / 'bus'))
-        self.assertEqual(r.stdout.strip(), str(self.beta / '.claude' / 'bus'))
+        self.assertEqual(r.stdout.strip(), str(self.beta / '.agents' / 'bus'))
         self.assertIn('ignoring busDir', r.stderr)
 
     def test_init_refuses_a_folder_outside(self):

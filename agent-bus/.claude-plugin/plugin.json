@@ -1,6 +1,6 @@
 {
   "name": "agent-bus",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "A message bus between agent sessions: mail is served between tool calls, a Monitor wakes an idle agent, urgent mail can be typed into Orca or herdr terminals, a /bus chat pane, an unread band and a localhost web chat show it all. A machine-wide global channel reaches every session, with a global pause/resume. Built on orca-bus.",
   "author": {
     "name": "Azoof Ahmed"
@@ -116,7 +116,7 @@
     "globalDir": {
       "type": "string",
       "title": "Global channel directory",
-      "description": "Where the global channel lives. Empty: ~/.claude/agent-bus-global. Every session on the machine must use the same one.",
+      "description": "Where the global channel lives. Empty: ~/.agents/agent-bus/global, or an existing ~/.claude/agent-bus-global. Every session on the machine must use the same one.",
       "default": ""
     },
     "globalMaxChars": {

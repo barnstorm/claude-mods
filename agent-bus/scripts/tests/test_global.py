@@ -54,7 +54,7 @@ class GlobalTest(unittest.TestCase):
         self.assertIn('the very first broadcast', self.hook(self.beta, session='s1')['text'])
 
     def test_broadcast_reaches_a_session_in_another_project_once(self):
-        self.g.mkdir()
+        self.g.mkdir(exist_ok=True)
         self.assertIsNone(self.hook(self.beta, session='b1')['text'])  # first sight: cursor at the end
         self.assertIsNone(self.hook(self.alpha, 'worker')['text'])
         self.assertIn('broadcast g', self.bcast(self.alpha, 'stop building, board is hot', role='coordinator'))
@@ -69,7 +69,7 @@ class GlobalTest(unittest.TestCase):
         self.assertIsNone(self.hook(self.alpha, 'coordinator')['text'])  # never your own broadcast back
 
     def test_each_session_has_its_own_cursor(self):
-        self.g.mkdir()
+        self.g.mkdir(exist_ok=True)
         self.hook(self.beta, session='b1')
         self.hook(self.beta, session='b2')
         self.bcast(self.alpha, 'hello all', role='coordinator')
@@ -77,7 +77,7 @@ class GlobalTest(unittest.TestCase):
         self.assertIn('hello all', self.hook(self.beta, session='b2')['text'])
 
     def test_to_coordinators_skips_workers(self):
-        self.g.mkdir()
+        self.g.mkdir(exist_ok=True)
         for r in ('worker', 'coordinator'):
             self.hook(self.alpha, r)
         self.hook(self.beta, 'coordinator-b', session='c')
@@ -87,7 +87,7 @@ class GlobalTest(unittest.TestCase):
         self.assertIn('coordinators only', self.hook(self.beta, 'coordinator-b', session='c')['text'])
 
     def test_pause_persists_and_a_later_session_sees_it_until_resume(self):
-        self.g.mkdir()
+        self.g.mkdir(exist_ok=True)
         self.hook(self.beta, session='early')
         self.bcast(self.alpha, '--pause', 'usage at 80%', role='coordinator')
         early = self.hook(self.beta, session='early')['text']
@@ -133,7 +133,7 @@ class GlobalTest(unittest.TestCase):
             global_bus.parse_rate('lots')
 
     def test_fyi_is_logged_but_not_served(self):
-        self.g.mkdir()
+        self.g.mkdir(exist_ok=True)
         self.hook(self.beta, session='b')
         self.bcast(self.alpha, '--prio', 'fyi', 'just so you know', role='coordinator')
         self.assertIsNone(self.hook(self.beta, session='b')['text'])
@@ -141,7 +141,7 @@ class GlobalTest(unittest.TestCase):
         self.assertIn('just so you know', out)
 
     def test_global_off_reads_and_sends_nothing(self):
-        self.g.mkdir()
+        self.g.mkdir(exist_ok=True)
         self.hook(self.beta, session='b')
         self.bcast(self.alpha, 'x', role='coordinator')
         code, out = run(['hook', '--session', 'b'], self.beta, AGENT_BUS_GLOBAL='off', **self.env)
@@ -171,7 +171,7 @@ class GlobalTest(unittest.TestCase):
         self.assertIn('failed', global_bus.run_piforge('pause', 'r', binary='/nonexistent/piforge'))
 
     def test_watch_prints_global_lines(self):
-        self.g.mkdir()
+        self.g.mkdir(exist_ok=True)
         env = {**os.environ, **CLEAN, **self.env, 'AGENT_BUS_ROLE': 'worker'}
         p = subprocess.Popen([sys.executable, str(SCRIPTS / 'bus.py'), 'watch', '--for', '8'], cwd=self.alpha,
                              env=env, stdout=subprocess.PIPE, text=True)

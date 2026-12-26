@@ -31,7 +31,8 @@ class GlobalError(Exception):
 
 
 def default_dir():
-    return str(Path.home() / '.claude' / 'agent-bus-global')
+    old, new = Path.home() / '.claude' / 'agent-bus-global', Path.home() / '.agents' / 'agent-bus' / 'global'
+    return str(old if old.is_dir() and not new.is_dir() else new)
 
 
 def parse_rate(spec):

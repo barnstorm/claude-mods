@@ -94,7 +94,7 @@ async function hook($: $T, python: string, event: string, session?: string): Pro
 /** What `/bus` says when the configured bus directory does not exist. */
 export function noBusText(dir: string | undefined): string {
   return (
-    `agent-bus: no bus in this project yet (${dir ?? '.claude/bus'}). \`/bus init\` creates one there. ` +
+    `agent-bus: no bus in this project yet (${dir ?? '.agents/bus'}). \`/bus init\` creates one there. ` +
     'If this project\'s bus lives elsewhere, set "busDir" in the "agent-bus" section of .claude/claude-mods.json ' +
     '(for example {"agent-bus": {"busDir": "tmp/bus"}}).'
   )
@@ -103,7 +103,7 @@ export function noBusText(dir: string | undefined): string {
 /** The `/bus` subcommands: the pane's own, then the bus.py verbs. Nothing else ever reaches the CLI. */
 export const BUS_VERBS = [
   'pane', 'full', 'tui', 'chat', 'init', 'send', 'digest', 'read', 'inbox', 'ack', 'watch', 'react', 'thread',
-  'sub', 'unsub', 'pin', 'unpin', 'edit', 'delete', 'status', 'who', 'register', 'unregister', 'deliver',
+  'sub', 'unsub', 'pin', 'unpin', 'edit', 'delete', 'status', 'who', 'register', 'unregister', 'deliver', 'migrate',
   'snapshot', 'whoami', 'watch-live', 'broadcast', 'global',
 ] as const
 
@@ -584,7 +584,7 @@ export const register: Register = (on, options) => {
       return (
         <Box flexDirection="column">
           <Text>No bus in this project.</Text>
-          <Text dimColor>`/bus init` creates {s.dir ?? '.claude/bus'}</Text>
+          <Text dimColor>`/bus init` creates {s.dir ?? '.agents/bus'}</Text>
           <Text dimColor>A bus elsewhere: set "busDir" under "agent-bus" in .claude/claude-mods.json</Text>
         </Box>
       )
