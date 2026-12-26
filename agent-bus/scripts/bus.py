@@ -1357,6 +1357,9 @@ def main(argv=None):
             print(f'This session is now {mine}, also after a restart: its mail arrives after tool calls. To be woken '
                   f'when idle, keep a watch armed with the Monitor tool: `{reply_cmd()} watch --as {mine} --for 1790 '
                   f'--dir "{Path(root).resolve().as_posix()}"`, timeout 1800000 ms; arm it again whenever it ends.')
+            print(f'Put the role in front of this session\'s title, in place of an earlier role: `{mine}: <title>`. In the '
+                  f'Claude desktop app, use the get_session and set_session_title tools (mcp__ccd_session_mgmt__*, '
+                  f'session_id "self"; ToolSearch loads them). Without those tools, leave the title.')
         if verb == 'unregister' and not code and len(argv) > 1:
             drop_session_role(root, argv[1])
         if verb == 'who' and '--json' not in argv:

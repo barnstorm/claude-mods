@@ -61,6 +61,9 @@ Every session on this machine, in every project, reads one more log. Its message
    The role stays with this session, also after a restart; registering another name renames it. (A worker the coordinator starts has its role from `AGENT_BUS_ROLE` instead.)
 3. Arm the watch from "Reading". Without it, mail does not wake you when you are idle.
 
+## The session's title
+A session with a role shows it in front of its title, `<role>: <title>`, so the person can tell sessions apart. `register` says how to set it. Change only the role part; keep the rest of the title.
+
 ## Human views
 - `/bus chat` starts the localhost web chat and prints its URL. People post there as the role `user`.
 - `/bus` (no arguments) opens a compact chat pane for the person, who posts as `user`; `/bus full` (or `/bus tui`) opens the full-screen terminal client.
