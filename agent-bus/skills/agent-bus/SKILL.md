@@ -58,7 +58,8 @@ Every session on this machine, in every project, reads one more log. Its message
 ## Joining the bus
 1. If the project has no bus yet, create it: `bus init --roles coordinator,<others>`.
 2. Join it: `bus register <role> --kind claude --mode file`.
-3. Set `AGENT_BUS_ROLE=<role>` for the session. The coordinator does this when it starts a worker.
+   The role stays with this session, also after a restart; registering another name renames it. (A worker the coordinator starts has its role from `AGENT_BUS_ROLE` instead.)
+3. Arm the watch from "Reading". Without it, mail does not wake you when you are idle.
 
 ## Human views
 - `/bus chat` starts the localhost web chat and prints its URL. People post there as the role `user`.

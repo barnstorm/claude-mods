@@ -25,7 +25,7 @@ Answer `y` to add the marketplace, then pick a scope. Python 3.9 or newer must b
 /bus init                      # create .agents/bus and register the roles in the `roles` option
 ```
 
-Then start each agent with `AGENT_BUS_ROLE=<role>` set. The [coordinator](../coordinator) plugin does this for you. Inside a session:
+Then give each agent its role: tell a running Claude session "you are worker-a on the bus" (it runs `register`, and keeps the role across restarts), or start it with `AGENT_BUS_ROLE=<role>` set, as the [coordinator](../coordinator) plugin does. Inside a session:
 
 ```
 /bus                           # open the chat pane (as the role `user`)
@@ -342,8 +342,10 @@ The bus's `config.json` holds `reply_cmd`, the command printed in every reply hi
 
 1. `AGENT_BUS_ROLE`;
 2. `ORCA_BUS_NAME`;
-3. the bus registry entry for this terminal: `HERDR_PANE_ID` inside herdr, else `ORCA_TERMINAL_HANDLE`;
-4. the `role` option.
+3. the role this Claude session registered (`register <role> --kind claude`), kept in `sessions/<session id>.json` in the bus dir. The last session to register a role has it;
+4. the bus registry entry for this terminal: `HERDR_PANE_ID` inside herdr, else `ORCA_TERMINAL_HANDLE`.
+
+The `role` option sets `AGENT_BUS_ROLE` for sessions started without one.
 
 **herdr:** with the herdr backend (or `auto` in a herdr pane) the CLI swaps `scripts/herdr_term.py` in for orca-bus's Orca wrapper, so the deliver daemon, `send --now`, `who` and the web chat's liveness use herdr panes; a terminal handle is a pane id. `register` inside herdr records `HERDR_PANE_ID` as the handle. herdr reports no composer text, so the input box is read from the screen. When an agent's title carries no state glyph (an agent inside tmux, as claude-auto-retry runs it), herdr's own idle/working reading stands in for it.
 

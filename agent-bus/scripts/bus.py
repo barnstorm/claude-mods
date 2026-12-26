@@ -753,8 +753,57 @@ def ensure_deliver(root, cfg, now=None, start=None):
         return pid
 
 
-def resolve_role(bus, explicit=None):
-    for v in (explicit, project.env_role(), os.environ.get('ORCA_BUS_NAME')):
+# ---- the role a Claude session registered. AGENT_BUS_ROLE set in one Bash call is gone in the next, and the hooks never
+#      see it, so `register` saves the role under the session's id: <bus>/sessions/<session id>.json.
+
+def claude_session():
+    return os.environ.get('CLAUDE_SESSION_ID') or os.environ.get('CLAUDE_CODE_SESSION_ID') or None
+
+
+def session_file(root, session):
+    return Path(root) / 'sessions' / (re.sub(r'[^\w-]', '_', session) + '.json')
+
+
+def read_role(path):
+    try:
+        role = json.loads(path.read_text(encoding='utf-8')).get('role')
+        return role if isinstance(role, str) and role else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def session_role(root, session=None):
+    session = session or claude_session()
+    return read_role(session_file(root, session)) if session else None
+
+
+def drop_session_role(root, role):
+    """No session has `role` any more: it was unregistered, or another session is taking it."""
+    for p in (Path(root) / 'sessions').glob('*.json'):
+        if read_role(p) == role:
+            p.unlink(missing_ok=True)
+
+
+def save_session_role(root, role, session):
+    drop_session_role(root, role)
+    path = session_file(root, session)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f'.{os.getpid()}.tmp')
+    tmp.write_text(json.dumps({'role': role, 'since': time.time()}), encoding='utf-8')
+    os.replace(tmp, path)
+
+
+def registers_itself(argv):
+    """The role this Claude session takes with `register`, or None: it registers another agent (another kind, or this
+    session was started with a role of its own)."""
+    if len(argv) < 2 or argv[1].startswith('-') or not claude_session():
+        return None
+    kind = argv[argv.index('--kind') + 1] if '--kind' in argv[:-1] else None
+    return argv[1] if kind == 'claude' and env_role() in (None, argv[1]) else None
+
+
+def resolve_role(bus, explicit=None, session=None):
+    for v in (explicit, project.env_role(), os.environ.get('ORCA_BUS_NAME'), session_role(bus.root, session)):
         if v:
             return v
     return bus.name_for_handle(term_handle())
@@ -1224,8 +1273,8 @@ def main(argv=None):
 
     if verb == 'hook':
         event = take(argv, '--event') or 'PostToolUse'
-        role = resolve_role(bus, take(argv, '--as'))
         session = take(argv, '--session')
+        role = resolve_role(bus, take(argv, '--as'), session)
         out = {'bus': True, 'dir': str(Path(root).resolve().as_posix()), 'role': role, 'text': None,
                'watch': False, 'registered': False, 'cli': reply_cmd()}
         if event in ('SessionStart', 'Stop'):
@@ -1301,7 +1350,15 @@ def main(argv=None):
         if role:
             os.environ['ORCA_BUS_NAME'] = os.environ.get('ORCA_BUS_NAME') or role
     try:
+        mine = registers_itself(argv) if verb == 'register' else None
         code = orca_main(argv, root=root, default_reply_cmd=reply_cmd())
+        if mine and not code:
+            save_session_role(root, mine, claude_session())
+            print(f'This session is now {mine}, also after a restart: its mail arrives after tool calls. To be woken '
+                  f'when idle, keep a watch armed with the Monitor tool: `{reply_cmd()} watch --as {mine} --for 1790 '
+                  f'--dir "{Path(root).resolve().as_posix()}"`, timeout 1800000 ms; arm it again whenever it ends.')
+        if verb == 'unregister' and not code and len(argv) > 1:
+            drop_session_role(root, argv[1])
         if verb == 'who' and '--json' not in argv:
             cross_project.print_others(projects, root)
         return code

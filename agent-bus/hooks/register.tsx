@@ -759,7 +759,7 @@ export const register: Register = (on, options) => {
     if (!out.role) {
       lines.push(
         `agent-bus: a bus is set up here (${out.dir}) but this session has no role. To join: ` +
-          `\`${out.cli} register <role> --kind claude --mode file\` and set AGENT_BUS_ROLE=<role>.`,
+          `\`${out.cli} register <role> --kind claude --mode file\`. The role stays with this session.`,
       )
     } else {
       lines.push(
@@ -786,8 +786,10 @@ export const register: Register = (on, options) => {
     if (globalGrew && known?.globalLog) {
       // fall through to the hook below
     } else if (known !== undefined && (!known.bus || !known.role)) {
-      // No bus or no role yet: look again now and then (a tab may register mid-session).
-      if (callsSinceLook < RECHECK_ROLE_EVERY) {
+      // No bus or no role yet: look again now and then, and at once when this session has just registered.
+      const sid = sessionOf(e)?.replace(/[^\w-]/g, '_')
+      const joined = known.dir && sid ? (await sizeOf($, `${known.dir}/sessions/${sid}.json`)) >= 0 : false
+      if (!joined && callsSinceLook < RECHECK_ROLE_EVERY) {
         return result
       }
     } else if (known?.dir && known.role) {
