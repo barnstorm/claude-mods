@@ -575,14 +575,28 @@ DELIVER_HUNG_S = 600
 def pid_is_deliver(pid):
     """True when `pid` is a running deliver daemon (not a dead pid, nor a reuse of it by another program)."""
     import subprocess
+    if os.name == 'nt':
+        # Windows os.kill(pid, 0) terminates the target. Check identity
+        # without signalling the daemon, including when it checks itself.
+        if pid <= 0:
+            return False
+        if pid == os.getpid():
+            return 'deliver' in sys.argv
+        try:
+            query = f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"
+            result = subprocess.run(
+                ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', query],
+                capture_output=True, timeout=8, creationflags=subprocess.CREATE_NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        cmd = result.stdout.lower()
+        return result.returncode == 0 and b'bus.py' in cmd and b' deliver' in cmd
     try:
         os.kill(pid, 0)
     except PermissionError:
         pass
     except OSError:
         return False
-    if os.name == 'nt':
-        return True
     r = subprocess.run(['ps', '-p', str(pid), '-o', 'command='], capture_output=True, **TEXT)
     return ' deliver' in r.stdout
 

@@ -82,7 +82,17 @@ class Herdr:
     def screen(self, handle):
         """(lines, draft): the visible screen. herdr reports no composer text, so draft is None and orca-bus reads
         the input box from the screen itself."""
-        return self._read(handle, '--source', 'visible'), None
+        lines = self._read(handle, '--source', 'visible')
+        # herdr exposes physical rows, while the Claude input reader uses
+        # just the prompt row. Compare the whole framed bus draft, including
+        # any extra text, before letting the delivery guard decide.
+        from orca_bus import tui
+        rules = [i for i, row in enumerate(lines) if tui.RULE.fullmatch(row)]
+        if len(rules) >= 2:
+            start, end = rules[-2] + 1, rules[-1]
+            if end > start + 1 and lines[start].lstrip().startswith('❯') and lines[start].lstrip()[1:].lstrip().startswith('[bus '):
+                lines[start:end] = [' '.join(row.strip() for row in lines[start:end])]
+        return lines, None
 
     def scrollback(self, handle, limit=400):
         return self._read(handle, '--source', 'recent', '--lines', str(limit))
