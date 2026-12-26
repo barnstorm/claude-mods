@@ -578,6 +578,7 @@ def reply_cmd():
     # the hooks always export AGENT_BUS_PYTHON (default `python`): resolve it, and fall back when it is not there
     want = os.environ.get('AGENT_BUS_PYTHON')
     py = (shutil.which(want) if want else None) or sys.executable or 'python3'
+    py = Path(py).as_posix()  # agents run it in bash, also on Windows, where a backslash would be an escape
     if ' ' in py:
         py = f'"{py}"'
     return f'{py} "{Path(__file__).resolve().as_posix()}"'

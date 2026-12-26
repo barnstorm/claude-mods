@@ -346,13 +346,13 @@ class BusCliTest(unittest.TestCase):
         for v in ('0.1.2', '0.1.3', '0.1.9'):
             (cache / v / 'scripts').mkdir(parents=True)
             (cache / v / 'scripts' / 'bus.py').write_text('')
-        mine = f'{sys.executable} "{(cache / "0.1.3/scripts/bus.py").as_posix()}"'
-        older = f'{sys.executable} "{(cache / "0.1.2/scripts/bus.py").as_posix()}"'
-        newer = f'{sys.executable} "{(cache / "0.1.9/scripts/bus.py").as_posix()}"'
+        mine = f'{Path(sys.executable).as_posix()} "{(cache / "0.1.3/scripts/bus.py").as_posix()}"'
+        older = f'{Path(sys.executable).as_posix()} "{(cache / "0.1.2/scripts/bus.py").as_posix()}"'
+        newer = f'{Path(sys.executable).as_posix()} "{(cache / "0.1.9/scripts/bus.py").as_posix()}"'
         no_python = f'python-missing-here "{(cache / "0.1.3/scripts/bus.py").as_posix()}"'
         self.assertTrue(bus.reply_cmd_stale(older, mine))
         self.assertTrue(bus.reply_cmd_stale(no_python, mine))
-        self.assertTrue(bus.reply_cmd_stale(f'{sys.executable} "/gone/bus.py"', mine))
+        self.assertTrue(bus.reply_cmd_stale(f'{Path(sys.executable).as_posix()} "/gone/bus.py"', mine))
         self.assertTrue(bus.reply_cmd_stale(None, mine))
         self.assertFalse(bus.reply_cmd_stale(newer, mine))   # another session runs a newer version: no flapping
         self.assertFalse(bus.reply_cmd_stale('orca-bus', mine))  # hand-written: not ours
@@ -362,6 +362,9 @@ class BusCliTest(unittest.TestCase):
         conf = json.loads((self.dir / 'config.json').read_text())
         self.assertEqual(conf, {'notify': ['coordinator'], 'reply_cmd': bus.reply_cmd()})
         self.assertFalse(bus.refresh_reply_cmd(self.dir))
+
+    def test_the_reply_command_survives_bash(self):
+        self.assertNotIn('\\', bus.reply_cmd())
 
     def test_ensure_deliver_starts_one_daemon_per_bus_dir(self):
         self.dir.mkdir(parents=True)
