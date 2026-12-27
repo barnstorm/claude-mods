@@ -48,7 +48,9 @@ class NextStep(unittest.TestCase):
 
     def test_each_role_is_told_to_carry_on(self):
         boss, worker = map(next_step.after_mail, ROLES)
-        self.assertIn('resume your standing coordination assignment', boss)
+        self.assertIn('start from the goal', boss)
+        self.assertNotIn('ontinue', boss)  # it sends one that has wandered off further the same way
+        self.assertNotIn('resume', boss)
         self.assertIn('resume your assigned work', worker)
         for t in (boss, worker):
             self.assertNotIn('hen stop', t)
