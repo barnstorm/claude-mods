@@ -9,6 +9,7 @@
     python bus.py read <id>                              full text + body
     python bus.py watch --as <role> [--for S]            for a Monitor: one line per new non-fyi message; --for ends it after S seconds
     python bus.py watch-live --as <role>                 exit 0 when a live watch (heartbeat) exists for the role
+    python bus.py checkin --as <role>                    the check-in for an idle coordinator when one is due (else nothing)
     python bus.py whoami                                 the role this session resolves to
     python bus.py hook --event PostToolUse|Stop          serve new mail as JSON {"text": ...} (used by the mod)
     python bus.py deliver                                the typing daemon (orca and herdr backends)
@@ -44,6 +45,8 @@ environment variables) > defaults.
     AGENT_BUS_GLOBAL_DIR             the global channel's directory (default ~/.agents/agent-bus/global)
     AGENT_BUS_GLOBAL_MAX_CHARS       longest global message (default 1000)
     AGENT_BUS_GLOBAL_RATE            broadcasts per sender: count/seconds, or off (default 5/60)
+    AGENT_BUS_CHECKIN_MIN            minutes a coordinator is quiet before it is checked in on while its project has
+                                     active Taskwarrior tasks (default 30; 0: never; see next_step.py)
     AGENT_BUS_PAUSE_PIFORGE          auto | on | off: a global pause also runs `piforge pause --reason` (auto: when
                                      piforge is on PATH)
     AGENT_BUS_PIFORGE_BIN            the piforge client to run for that (default piforge)
@@ -63,6 +66,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cross_project  # noqa: E402
 import global_bus  # noqa: E402
+import next_step  # noqa: E402
 import project  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -379,6 +383,42 @@ def global_watch_thread(cfg, role, out_lock):
     t = threading.Thread(target=loop, daemon=True)
     t.start()
     return t
+
+
+def say_next_step(cli, role, out_lock, wait=0.15):
+    """Inside `bus watch`: after the mail lines of one burst, print what to do next, once."""
+    line_v2, timer = cli.line_v2, None
+
+    def show():
+        with out_lock:
+            print(next_step.after_mail(role), flush=True)
+
+    def line(m, cmd):
+        nonlocal timer
+        if timer:
+            timer.cancel()
+        timer = threading.Timer(wait, show)
+        timer.daemon = True
+        timer.start()
+        return line_v2(m, cmd)
+    cli.line_v2 = line
+
+
+def checkin_thread(cfg, root, role, out_lock, every=300):
+    """Inside `bus watch`: print a check-in when this role is a coordinator that has gone quiet (see next_step.py)."""
+    def loop():
+        while True:
+            time.sleep(every)
+            try:
+                paused = cfg['global'] and (open_global(cfg).pause_state() or {}).get('paused')
+                text = None if paused else next_step.check_in(root, role)
+            except Exception:  # a check-in is a bonus: never end the watch over it
+                continue
+            if text:
+                with out_lock:
+                    print(text, flush=True)
+    if next_step.is_coordinator(role):
+        threading.Thread(target=loop, daemon=True).start()
 
 
 VENDOR = HERE.parent / 'vendor'
@@ -929,7 +969,7 @@ def serve(bus, role, event, line_v2):
     more = f'\n(+{len(un) - 15} more: {cmd} digest --as {role})' if len(un) > 15 else ''
     bus.mark_seen(role, [m['id'] for m in un[:15]])
     return (f'Bus mail for {role} ({len(un)} new; reply: {cmd} send <role> --re <id> "..."):\n'
-            + '\n'.join(lines) + more)
+            + '\n'.join(lines) + more + f'\n{next_step.after_mail(role)}')
 
 
 # ---- snapshot: the in-Claude-Code chat's one read
@@ -1091,7 +1131,7 @@ def take(argv, flag):
 FLAGS = {
     'init': ('--roles=',), 'snapshot': ('--since=', '--as=', '--limit=', '--body='), 'global': ('--n=',),
     'broadcast': ('--status', '--pause', '--resume', '--no-piforge', '--to=', '--prio=', '--from='),
-    'hook': ('--event=', '--as=', '--session='), 'whoami': ('--as=',), 'watch-live': ('--as=',),
+    'hook': ('--event=', '--as=', '--session='), 'whoami': ('--as=',), 'checkin': ('--as=',), 'watch-live': ('--as=',),
     'watch': ('--as=', '--for=', '--fyi', '--poll='), 'chat': ('--port=', '--bind=', '--detach', '--stop', '--status'),
     'tui': ('--open', '--as=', '--theme='),
 }
@@ -1294,6 +1334,13 @@ def main(argv=None):
         print(json.dumps(out))
         return 0
 
+    if verb == 'checkin':
+        role = resolve_role(bus, take(argv, '--as'))
+        text = next_step.check_in(root, role) if role else None
+        if text:
+            print(text)
+        return 0
+
     if verb == 'watch':
         role = resolve_role(bus, take(argv, '--as'))
         if not role:
@@ -1311,8 +1358,12 @@ def main(argv=None):
             timer = threading.Timer(float(limit), expire)
             timer.daemon = True
             timer.start()
+        out_lock = threading.Lock()
         if cfg['global']:
-            global_watch_thread(cfg, role, threading.Lock())
+            global_watch_thread(cfg, role, out_lock)
+        from orca_bus import cli as orca_cli
+        say_next_step(orca_cli, role, out_lock)
+        checkin_thread(cfg, root, role, out_lock)
         try:
             return orca_main(['watch', '--as', role] + argv[1:], root=root, default_reply_cmd=reply_cmd())
         except KeyboardInterrupt:

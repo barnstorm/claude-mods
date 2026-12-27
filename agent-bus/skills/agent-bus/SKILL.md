@@ -16,6 +16,7 @@ The session-start context names your role and the exact CLI (`<python> "<plugin>
   - timeout: 1800000 ms.
 
   It prints one line per new non-fyi message. When it ends, arm it again. Never run two of them.
+- **After mail:** it ends with a `[bus next]` line, and an idle coordinator may get a `[bus check-in]` line. Do what it says: a wake is not your whole job.
 - **Before you stop:** if mail is still unread when you end a turn, the Stop hook keeps you going once with it.
 - **Backlog and fyi:**
   - `bus digest --as <role>` lists unread mail, one line each; `--mark` marks it all read.
