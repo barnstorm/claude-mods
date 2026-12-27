@@ -404,14 +404,20 @@ def say_next_step(cli, role, out_lock, wait=0.15):
     cli.line_v2 = line
 
 
+def due_check_in(cfg, root, role):
+    """The check-in for this role when one is due, never during a global pause."""
+    if cfg['global'] and open_global(cfg).pause_state().get('paused'):
+        return None
+    return next_step.check_in(root, role)
+
+
 def checkin_thread(cfg, root, role, out_lock, every=300):
     """Inside `bus watch`: print a check-in when this role is a coordinator that has gone quiet (see next_step.py)."""
     def loop():
         while True:
             time.sleep(every)
             try:
-                paused = cfg['global'] and (open_global(cfg).pause_state() or {}).get('paused')
-                text = None if paused else next_step.check_in(root, role)
+                text = due_check_in(cfg, root, role)
             except Exception:  # a check-in is a bonus: never end the watch over it
                 continue
             if text:
@@ -881,6 +887,7 @@ def start_heartbeat(root, role):
 
     def clear():
         stop.set()
+        beat_once.join(5)  # a beat being written now must not come back after the unlink
         try:
             hb = json.loads(path.read_text(encoding='utf-8'))
             if hb.get('pid') == os.getpid():
@@ -1336,7 +1343,7 @@ def main(argv=None):
 
     if verb == 'checkin':
         role = resolve_role(bus, take(argv, '--as'))
-        text = next_step.check_in(root, role) if role else None
+        text = due_check_in(cfg, root, role) if role else None
         if text:
             print(text)
         return 0

@@ -12,6 +12,8 @@ import sys
 import time
 from pathlib import Path
 
+from global_bus import is_coordinator
+
 CHECKIN_S = float(os.environ.get('AGENT_BUS_CHECKIN_MIN') or 30) * 60  # a coordinator quiet this long; 0: no check-ins
 LONGEST_S = 12 * 3600     # quiet for longer: the work has been left, not forgotten
 SAME = 2                  # check-ins in a row while no other role's task changes; then none until one does
@@ -24,10 +26,6 @@ COORDINATE = ('resume your standing coordination assignment: check worker progre
               f'dependency or a user decision. {HOLD}')
 WORK = ('resume your assigned work. If it is complete, report the handoff and take the next authorized item in your '
         f'queue; finish only when there is none. {HOLD}')
-
-
-def is_coordinator(role):
-    return 'coordinator' in (role or '').lower()
 
 
 def after_mail(role):
@@ -77,29 +75,38 @@ def last_seen(root, role):
     return max(times)
 
 
+def read_memo(root, role):
+    try:
+        return json.loads((Path(root) / 'inbox' / f'{role}.checkin.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def last_check_in(root, role):
+    """When this role was last checked in on, or 0."""
+    return read_memo(root, role).get('at', 0)
+
+
 def check_in(root, role, tasks=active_tasks, now=None):
     """The text that wakes a coordinator which has been quiet while its project's work is moving, or None. A returned
-    check-in is recorded, so the caller must deliver it."""
+    check-in is recorded, so the caller must deliver it. A look that finds nothing to say is recorded too: the task list
+    is asked once per CHECKIN_S at most."""
     now = now or time.time()
-    if not CHECKIN_S or not is_coordinator(role) or not CHECKIN_S <= now - last_seen(root, role) < LONGEST_S:
+    memo = read_memo(root, role)
+    if (not CHECKIN_S or not is_coordinator(role) or now - memo.get('looked', 0) < CHECKIN_S
+            or not CHECKIN_S <= now - last_seen(root, role) < LONGEST_S):
         return None
-    memo = Path(root) / 'inbox' / f'{role}.checkin.json'
-    try:
-        last = json.loads(memo.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        last = {}
-    if now - last.get('at', 0) < CHECKIN_S:
+    active = tasks(root) or []
+    seen = [t for t in active if t[1] != role]  # its own notes are not progress
+    same = memo.get('same', 0) + 1 if memo.get('seen') == seen else 1
+    due = bool(active) and same <= SAME
+    memo = {**memo, 'looked': now, **({'at': now, 'seen': seen, 'same': same} if due else {})}
+    path = Path(root) / 'inbox' / f'{role}.checkin.json'
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(memo), encoding='utf-8')
+    os.replace(tmp, path)
+    if not due:
         return None
-    active = tasks(root)
-    if not active:
-        return None
-    seen = [list(t) for t in active if t[1] != role]  # its own notes are not progress
-    same = last.get('same', 0) + 1 if last.get('seen') == seen else 1
-    if same > SAME:
-        return None
-    tmp = memo.with_suffix('.tmp')
-    tmp.write_text(json.dumps({'at': now, 'seen': seen, 'same': same}), encoding='utf-8')
-    os.replace(tmp, memo)
     n = len(active)
     return (f'[bus check-in] {role}: no new mail, but {n} task{"s are" if n != 1 else " is"} active in this project. '
             f'Now {COORDINATE}')

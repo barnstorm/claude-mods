@@ -61,7 +61,6 @@ class NextStep(unittest.TestCase):
         t = time.time()
         a, b = ('u', 'art', 'T1'), ('u', 'art', 'T2')
         self.assertIsNone(self.check(t + 60, a))  # not quiet for long
-        self.assertIsNone(self.check(t + 2000))   # nothing active
         self.assertIsNone(self.check(t + 2000, a, role='art'))
         self.assertIn('1 task is active', self.check(t + 2000, a))
         self.assertIsNone(self.check(t + 2100, a))
@@ -70,6 +69,27 @@ class NextStep(unittest.TestCase):
         self.assertIsNone(self.check(t + 8000, a, ('v', 'coordinator', 'T9')))  # only its own note
         self.assertTrue(self.check(t + 10000, b))
         self.assertIsNone(self.check(t + 13 * 3600, a))
+
+    def test_the_task_list_is_asked_once_per_interval(self):
+        t, asked = time.time(), []
+
+        def none(root):
+            asked.append(1)
+            return []
+        for later in (2000, 2300, 2600, 4000):
+            self.assertIsNone(next_step.check_in(self.root, 'coordinator', tasks=none, now=t + later))
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(next_step.last_check_in(self.root, 'coordinator'), 0)
+
+    def test_no_check_in_during_a_global_pause(self):
+        import bus
+        self.bus('broadcast', '--pause', 'hold', '--from', 'x', '--no-piforge')
+        cfg = {'global': True, 'globalDir': self.env['AGENT_BUS_GLOBAL_DIR'], 'globalMaxChars': 1000, 'globalRate': '5/60'}
+        due, next_step.check_in = next_step.check_in, lambda *a, **k: 'due'
+        self.addCleanup(setattr, next_step, 'check_in', due)
+        self.assertIsNone(bus.due_check_in(cfg, self.root, 'coordinator'))
+        self.bus('broadcast', '--resume', '--from', 'x', '--no-piforge')
+        self.assertEqual(bus.due_check_in(cfg, self.root, 'coordinator'), 'due')
 
     def test_no_task_list_no_check_in(self):
         self.assertEqual(self.bus('checkin', '--as', 'coordinator'), '')
